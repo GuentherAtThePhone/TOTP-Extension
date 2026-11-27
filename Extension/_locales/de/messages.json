@@ -47,6 +47,9 @@
   "refreshPeriodText":{
     "message": "Aktualisierungszeit (Sekunden):"
   },
+  "counterFieldText":{
+    "message": "HOTP-Counter:"
+  },
   "numbersText":{
     "message": "Anzahl Ziffern:"
   },

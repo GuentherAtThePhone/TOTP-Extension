@@ -22,8 +22,10 @@ const toggleSecretBtn = document.getElementById("toggleSecret");
 const digitsInput = document.getElementById("digitsInput");
 const algorithmInput = document.getElementById("algorithmInput");
 const periodInput = document.getElementById("periodInput");
+const counterInput = document.getElementById("counterInput");
 const algorithmView = document.getElementById("algorithmView");
 const periodView = document.getElementById("periodView");
+const counterView = document.getElementById("counterView");
 
 const saveAccountBtn = document.getElementById("saveAccount");
 const cancelAddBtn = document.getElementById("cancelAdd");
@@ -148,6 +150,7 @@ saveAccountBtn.addEventListener("click", async () => {
   const digits = parseInt(digitsInput.value);
   const algorithm = algorithmInput.value;
   const period = parseInt(periodInput.value);
+  const counter = Number(counterInput.value);
 
   if (!issuer && !account) return;
   if (!secret && editingIndex === null) return;
@@ -179,6 +182,12 @@ saveAccountBtn.addEventListener("click", async () => {
     acc.algorithm = algorithm;
     if (isHOTP(acc)) {
       delete acc.period;
+      if (Number.isSafeInteger(counter) && counter >= 0) {
+        acc.counter = counter;
+      } else {
+        counterInput.reportValidity();
+        return;
+      }
     } else {
       acc.period = period;
     }
@@ -253,6 +262,7 @@ function showAddView(editIndex = null) {
   manualEntryView.style.display = "block";
   algorithmView.style.display = "block";
   periodView.style.display = "block";
+  counterView.style.display = "none";
 
   if (editIndex !== null) {
     const acc = accounts[editIndex];
@@ -260,6 +270,7 @@ function showAddView(editIndex = null) {
     if(isHOTP(acc)){
       algorithmView.style.display = "none";
       periodView.style.display = "none";
+      counterView.style.display = "block";
     }
 
     issuerInput.value = acc.issuer || "";
@@ -268,6 +279,7 @@ function showAddView(editIndex = null) {
     digitsInput.value = acc.digits;
     algorithmInput.value = acc.algorithm || "SHA-1";
     periodInput.value = acc.period || 30;
+    counterInput.value = acc.counter == null ? 0 : acc.counter;
     deleteBtn.style.display = "block";
     document.getElementById("newAccountLabel").textContent = browser.i18n.getMessage("editAccountText");
   } else {
@@ -277,6 +289,7 @@ function showAddView(editIndex = null) {
     digitsInput.value = "6";
     algorithmInput.value = "SHA-1";
     periodInput.value = 30;
+    counterInput.value = 0;
     deleteBtn.style.display = "none";
     document.getElementById("newAccountLabel").textContent = browser.i18n.getMessage("newAccountText");
   }

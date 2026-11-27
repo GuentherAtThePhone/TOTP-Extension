@@ -1,7 +1,12 @@
 async function generateHOTP(secret, counter, digits = 6) {
   const buffer = new ArrayBuffer(8);
   const view = new DataView(buffer);
-  view.setUint32(4, counter);
+  const counterValue = typeof counter === "bigint"
+    ? counter
+    : BigInt(counter);
+  const unsignedCounter = (counterValue < 0n ? 0n : counterValue) & 0xffffffffffffffffn;
+  view.setUint32(0, Number(unsignedCounter >> 32n));
+  view.setUint32(4, Number(unsignedCounter & 0xffffffffn));
 
   const keyData = base32ToBytes(secret);
 
