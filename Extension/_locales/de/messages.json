@@ -163,13 +163,34 @@
     "message": "Bilder aus dem Internet laden erlauben"
   },
   "showAccountUrlButtonText":{
-    "message": "Account-URL-Kopierbutton anzeigen"
+    "message": "Account-Teilen-Button anzeigen"
   },
-  "copyAccountUrlText":{
-    "message": "Account-URL kopieren"
+  "shareAccountText":{
+    "message": "Account teilen"
   },
-  "clipboardPermissionRequiredText":{
-    "message": "Zum Kopieren der Account-URL wird der Zwischenablagen-Zugriff benötigt."
+  "shareAccountTitle":{
+    "message": "Account teilen"
+  },
+  "accountUrlLabel":{
+    "message": "Account-URL"
+  },
+  "qrCodeLabel":{
+    "message": "QR-Code"
+  },
+  "copyText":{
+    "message": "Kopieren"
+  },
+  "backBtnText":{
+    "message": "Zurück"
+  },
+  "saveQrCodeText":{
+    "message": "QR-Code speichern"
+  },
+  "qrCodeGenerationFailedText":{
+    "message": "Der QR-Code konnte nicht erstellt werden."
+  },
+  "qrCodeDownloadFailedText":{
+    "message": "Der QR-Code konnte nicht gespeichert werden."
   },
   "accountUrlCopyFailedText":{
     "message": "Die Account-URL konnte nicht in die Zwischenablage kopiert werden."

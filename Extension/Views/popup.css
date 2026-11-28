@@ -218,8 +218,57 @@ body {
   line-height: 1;
 }
 
-.copy-url-btn.copied {
+.share-btn.copied,
+.share-link-row button.copied {
   color: #00c853;
+}
+
+#shareView {
+  display: flex;
+  flex-direction: column;
+}
+
+#shareView h3 {
+  margin: 4px 0 12px;
+}
+
+.share-close-btn {
+  align-self: flex-start;
+  width: auto;
+  margin: 0;
+}
+
+.share-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.share-link-row input {
+  flex: 1;
+  min-width: 0;
+  margin: 6px 0 10px;
+}
+
+.share-link-row button {
+  width: auto;
+  margin: 6px 0 10px;
+  white-space: nowrap;
+}
+
+.share-link-row .copy-share-url-btn {
+  width: 38px;
+  padding: 8px;
+  font-size: var(--largeText);
+}
+
+#shareQrCode {
+  width: 200px;
+  height: 200px;
+  max-width: 100%;
+  align-self: center;
+  margin: 8px 0;
+  image-rendering: pixelated;
 }
 
 /* Form Elemente */

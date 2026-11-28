@@ -37,6 +37,8 @@ loadScript('../Extension/Models/converter.js');
 loadScript('../Extension/Models/encryption.js');
 loadScript('../Extension/Models/settingsModel.js');
 loadScript('../Extension/Models/qr-scanner.js');
+loadScript('../Extension/Models/qr-code.js');
+loadScript('../Extension/librarys/jsQR.js');
 
 // 4. Load Test Suites
 loadScript('./totp.test.js');
@@ -45,6 +47,7 @@ loadScript('./converter.test.js');
 loadScript('./encryption.test.js');
 loadScript('./account.test.js');
 loadScript('./settings.test.js');
+loadScript('./qr-code.test.js');
 loadScript('./qr-import.test.js');
 loadScript('./proton-import.test.js');
 
