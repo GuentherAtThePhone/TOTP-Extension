@@ -46,9 +46,7 @@ var showNextCode;
 var showServiceImages;
 var allowRemoteImages;
 var showAccountUrlButton;
-var accountUrlClipboardTimeout;
 let draggedElement = null;
-let fallbackClipboardCleanupTimeout = null;
 
 // ------------------ Button Event Listeners ------------------
 
@@ -325,7 +323,7 @@ async function copyAccountUrl(account, button) {
   }
 
   try {
-    const clipboardPermissions = ["clipboardRead", "clipboardWrite"];
+    const clipboardPermissions = ["clipboardWrite"];
     const granted = await browser.permissions.request({
       permissions: clipboardPermissions
     });
@@ -335,30 +333,6 @@ async function copyAccountUrl(account, button) {
     }
 
     await navigator.clipboard.writeText(url);
-    let response;
-    try {
-      response = await browser.runtime.sendMessage({
-        type: "scheduleClipboardCleanup",
-        url,
-        timeoutMs: accountUrlClipboardTimeout * 1000
-      });
-    } catch (error) {
-      console.warn("Clipboard cleanup background is unavailable:", error);
-    }
-
-    if (!response || !response.scheduled) {
-      clearTimeout(fallbackClipboardCleanupTimeout);
-      fallbackClipboardCleanupTimeout = setTimeout(async () => {
-        try {
-          if (await navigator.clipboard.readText() === url) {
-            await navigator.clipboard.writeText("");
-          }
-        } catch (error) {
-          console.error("Failed to clear the account URL from the clipboard:", error);
-        }
-      }, accountUrlClipboardTimeout * 1000);
-    }
-
     button.classList.add("copied");
     setTimeout(() => button.classList.remove("copied"), 600);
   } catch (error) {
@@ -756,7 +730,6 @@ browser.storage.session.get(["uiState"]).then(async result => {
   showServiceImages = await isShowServiceImages();
   allowRemoteImages = await isAllowRemoteImages();
   showAccountUrlButton = await isShowAccountUrlButton();
-  accountUrlClipboardTimeout = await getAccountUrlClipboardTimeout();
 
   password = await getSessionPassword();
   accounts = await loadAccounts(password);

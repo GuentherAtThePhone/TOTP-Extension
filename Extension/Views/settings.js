@@ -4,9 +4,7 @@ const showNextCodeSelect = document.getElementById("showNextCodeSelect");
 const showServiceImagesSelect = document.getElementById("showServiceImagesSelect");
 const allowRemoteImagesSelect = document.getElementById("allowRemoteImagesSelect");
 const showAccountUrlButtonSelect = document.getElementById("showAccountUrlButtonSelect");
-const accountUrlClipboardTimeoutInput = document.getElementById("accountUrlClipboardTimeoutInput");
 const useMasterPasswordSelect = document.getElementById("useMasterPasswordSelect");
-const accountUrlClipboardTimeoutLabel = document.getElementById("accountUrlClipboardTimeoutLabel");
 
 const saveBtn = document.getElementById("saveBtn");
 const changePwBtn = document.getElementById("changePwBtn");
@@ -24,7 +22,6 @@ function getSettingsSnapshot() {
         showServiceImages: showServiceImagesSelect.value,
         allowRemoteImages: allowRemoteImagesSelect.value,
         showAccountUrlButton: showAccountUrlButtonSelect.value,
-        accountUrlClipboardTimeout: accountUrlClipboardTimeoutInput.value,
         masterPasswordEnabled: useMasterPasswordSelect.value
     });
 }
@@ -46,7 +43,6 @@ const settingsControls = [
     showServiceImagesSelect,
     allowRemoteImagesSelect,
     showAccountUrlButtonSelect,
-    accountUrlClipboardTimeoutInput,
     useMasterPasswordSelect
 ];
 
@@ -96,18 +92,6 @@ changePwBtn.addEventListener('click', async () => {
     await changePassword(oldKey, newPW);
 });
 
-function updateAccountUrlClipboardTimeoutVisibility() {
-    if(showAccountUrlButtonSelect.value === "false"){
-        accountUrlClipboardTimeoutInput.style.display = "none";
-        accountUrlClipboardTimeoutLabel.style.display = "none";
-    }else {
-        accountUrlClipboardTimeoutInput.style.display = "block";
-        accountUrlClipboardTimeoutLabel.style.display = "block";
-    }
-}
-
-showAccountUrlButtonSelect.addEventListener('change', updateAccountUrlClipboardTimeoutVisibility);
-
 useMasterPasswordSelect.addEventListener('change', () => {
     if(useMasterPasswordSelect.value === "false"){
         changePwBtn.style.display = "none";
@@ -151,18 +135,12 @@ browser.storage.local.get("settings").then(async result => {
     showServiceImagesSelect.value = (settings.showServiceImages !== false).toString();
     allowRemoteImagesSelect.value = (settings.allowRemoteImages === true).toString();
     showAccountUrlButtonSelect.value = (settings.showAccountUrlButton !== false).toString();
-    updateAccountUrlClipboardTimeoutVisibility();
-    accountUrlClipboardTimeoutInput.value = await getAccountUrlClipboardTimeout();
     useMasterPasswordSelect.value = settings.masterPasswordEnabled.toString();
     useMasterPasswordChanged = false;
     setSavedSettingsSnapshot();
 });
 
 async function saveSettings(){
-    if(!accountUrlClipboardTimeoutInput.reportValidity()){
-        return;
-    }
-
     var settings = new Settings(
         themeSelect.value,
         fontSizeSelect.value,
@@ -170,8 +148,7 @@ async function saveSettings(){
         useMasterPasswordSelect.value === "true",
         showServiceImagesSelect.value === "true",
         allowRemoteImagesSelect.value === "true",
-        showAccountUrlButtonSelect.value === "true",
-        Number(accountUrlClipboardTimeoutInput.value),
+        showAccountUrlButtonSelect.value === "true"
     );
 
     if(useMasterPasswordChanged){
@@ -201,8 +178,7 @@ async function saveSettings(){
         useMasterPasswordSelect.value === "true",
         showServiceImagesSelect.value === "true",
         allowRemoteImagesSelect.value === "true",
-        showAccountUrlButtonSelect.value === "true",
-        Number(accountUrlClipboardTimeoutInput.value),
+        showAccountUrlButtonSelect.value === "true"
     );
 
     await browser.storage.local.set({settings});

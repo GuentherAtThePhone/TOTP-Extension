@@ -6,8 +6,7 @@ class Settings{
     showServiceImages;
     allowRemoteImages;
     showAccountUrlButton;
-    accountUrlClipboardTimeout;
-    constructor(theme, fontSize, nextCode, masterPasswordEnabled, showServiceImages = true, allowRemoteImages = false, showAccountUrlButton = true, accountUrlClipboardTimeout = 10){
+    constructor(theme, fontSize, nextCode, masterPasswordEnabled, showServiceImages = true, allowRemoteImages = false, showAccountUrlButton = true){
         this.theme = theme;
         this.fontSize = fontSize;
         this.nextCode = nextCode;
@@ -15,7 +14,6 @@ class Settings{
         this.showServiceImages = showServiceImages;
         this.allowRemoteImages = allowRemoteImages;
         this.showAccountUrlButton = showAccountUrlButton;
-        this.accountUrlClipboardTimeout = accountUrlClipboardTimeout;
     }
 }
 
@@ -34,7 +32,6 @@ async function createDefaultSettings(){
         true,
         false,
         true,
-        10,
     );
 
     await browser.storage.local.set({settings: settings});
@@ -72,12 +69,6 @@ async function isAllowRemoteImages(){
 async function isShowAccountUrlButton(){
     var result = await browser.storage.local.get("settings");
     return !result.settings || result.settings.showAccountUrlButton !== false;
-}
-
-async function getAccountUrlClipboardTimeout(){
-    var result = await browser.storage.local.get("settings");
-    const timeout = Number(result.settings && result.settings.accountUrlClipboardTimeout);
-    return Number.isInteger(timeout) && timeout > 0 && timeout <= 3600 ? timeout : 10;
 }
 
 async function getFontSize(){
