@@ -74,6 +74,21 @@
         </select>
       </div>
 
+      <div class="setting" id="lockModeSetting">
+        <label data-i18n="lockModeText"></label>
+        <select id="lockModeSelect">
+          <option data-i18n="lockModeBrowserText" value="browser"></option>
+          <option data-i18n="lockModeEveryOpenText" value="everyOpen"></option>
+          <option data-i18n="lockModeAfterTimeText" value="afterTime"></option>
+          <option data-i18n="lockModeAfterInactivityText" value="afterInactivity"></option>
+        </select>
+      </div>
+
+      <div class="setting" id="lockTimeoutSetting">
+        <label data-i18n="lockTimeoutText"></label>
+        <input id="lockTimeoutInput" type="number" min="1" max="1440" step="1" value="15">
+      </div>
+
       <div class="button-group">
         <button id="changePwBtn" data-i18n="changePasswordText" class="secondary"></button>
         <button id="saveBtn" data-i18n="saveBtnText" class="primary"></button>

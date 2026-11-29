@@ -242,16 +242,19 @@ async function setPassword() {
   accountsView.style.display = "none";
   addAccountView.style.display = "none";
   manualEntryView.style.display = "none";
+  passwordInput.value = "";
   passwordEntryView.style.display = "block";
 
   await waitForButtonClick(passwordSetBtn, passwordInput);
-  
+
+  const enteredPassword = passwordInput.value;
+  passwordInput.value = "";
   accountsView.style.display = "flex";
   addAccountView.style.display = "none";
   manualEntryView.style.display = "none";
   passwordEntryView.style.display = "none";
 
-  return passwordInput.value;
+  return enteredPassword;
 }
 
 function showAddOptions() {
@@ -790,4 +793,50 @@ browser.storage.session.get(["uiState"]).then(async result => {
   restoreUIState(result.uiState);
 
   setInterval(updateCodes, 500);
+  let lastActivityWrite = 0;
+  const activityEvents = ["click", "keydown", "mousemove", "pointerdown"];
+  activityEvents.forEach(eventName => {
+    document.addEventListener(eventName, () => {
+      const now = Date.now();
+      if (now - lastActivityWrite > 10000) {
+        lastActivityWrite = now;
+        recordSessionActivity();
+      }
+    });
+  });
+
+  setInterval(async () => {
+    const { lockMode, lockTimeoutMinutes } = await getLockSettings();
+    if (lockMode !== "afterTime" && lockMode !== "afterInactivity") {
+      return;
+    }
+
+    const session = await browser.storage.session.get([
+      "isAuthenticated",
+      "sessionKey",
+      "unlockedAt",
+      "lastActivityAt"
+    ]);
+    if (!(session.isAuthenticated && session.sessionKey)) {
+      return;
+    }
+
+    const reference = lockMode === "afterTime"
+      ? session.unlockedAt
+      : session.lastActivityAt;
+    if (reference && Date.now() - reference < lockTimeoutMinutes * 60 * 1000) {
+      return;
+    }
+
+    await browser.storage.session.remove([
+      "isAuthenticated",
+      "sessionKey",
+      "unlockedAt",
+      "lastActivityAt"
+    ]);
+    accounts = [];
+    password = await getSessionPassword();
+    accounts = await loadAccounts(password);
+    await renderAccounts();
+  }, 30000);
 });
