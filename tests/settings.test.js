@@ -18,6 +18,8 @@ describe('Settings Model & Preferences', () => {
       expect(s.showServiceImages).toBe(true);
       expect(s.allowRemoteImages).toBe(false);
       expect(s.showAccountUrlButton).toBe(true);
+      expect(s.lockMode).toBe("browser");
+      expect(s.lockTimeoutMinutes).toBe(15);
     });
   });
 
@@ -33,6 +35,8 @@ describe('Settings Model & Preferences', () => {
       expect(settings.showServiceImages).toBe(true);
       expect(settings.allowRemoteImages).toBe(false);
       expect(settings.showAccountUrlButton).toBe(true);
+      expect(settings.lockMode).toBe("browser");
+      expect(settings.lockTimeoutMinutes).toBe(15);
 
       const stored = await browser.storage.local.get('settings');
       expect(stored.settings.theme).toBe('default');
@@ -106,6 +110,35 @@ describe('Settings Model & Preferences', () => {
 
         await browser.storage.local.clear();
         expect(await getFontSize()).toBe('medium');
+      });
+    });
+
+    describe('Lock settings', () => {
+      it('should default to browser-session locking behavior', async () => {
+        expect(await getLockSettings()).toEqual({
+          lockMode: 'browser',
+          lockTimeoutMinutes: 15
+        });
+      });
+
+      it('should read a configured timed lock', async () => {
+        await browser.storage.local.set({
+          settings: { lockMode: 'afterTime', lockTimeoutMinutes: 30 }
+        });
+        expect(await getLockSettings()).toEqual({
+          lockMode: 'afterTime',
+          lockTimeoutMinutes: 30
+        });
+      });
+
+      it('should normalize invalid lock settings', async () => {
+        await browser.storage.local.set({
+          settings: { lockMode: 'unknown', lockTimeoutMinutes: 0 }
+        });
+        expect(await getLockSettings()).toEqual({
+          lockMode: 'browser',
+          lockTimeoutMinutes: 15
+        });
       });
     });
   });

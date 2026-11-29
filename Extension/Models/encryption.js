@@ -170,7 +170,12 @@ async function setMasterPassword() {
     updates.accounts = await encrypt(JSON.stringify(normalizeAccounts(accounts)), sessionKey);
   }
   await browser.storage.local.set(updates);
-  await browser.storage.session.set({ isAuthenticated: true, sessionKey });
+  await browser.storage.session.set({
+    isAuthenticated: true,
+    sessionKey,
+    unlockedAt: Date.now(),
+    lastActivityAt: Date.now()
+  });
   return sessionKey;
 }
 
@@ -198,9 +203,41 @@ async function getSessionPassword() {
     return undefined;
   }
 
-  const session = await browser.storage.session.get(["isAuthenticated", "sessionKey"]);
-  if (session.isAuthenticated && session.sessionKey) {
-    return session.sessionKey;
+  const session = await browser.storage.session.get([
+    "isAuthenticated",
+    "sessionKey",
+    "unlockedAt",
+    "lastActivityAt"
+  ]);
+  const lockSettings = await getLockSettings();
+  const now = Date.now();
+  let shouldLock = false;
+
+  if (lockSettings.lockMode === "everyOpen") {
+    shouldLock = true;
+  } else if (lockSettings.lockMode === "afterTime") {
+    shouldLock = !session.unlockedAt ||
+      now - session.unlockedAt >= lockSettings.lockTimeoutMinutes * 60 * 1000;
+  } else if (lockSettings.lockMode === "afterInactivity") {
+    shouldLock = !session.lastActivityAt ||
+      now - session.lastActivityAt >= lockSettings.lockTimeoutMinutes * 60 * 1000;
+  }
+
+  if (session.isAuthenticated && session.sessionKey && shouldLock) {
+    await browser.storage.session.remove([
+      "isAuthenticated",
+      "sessionKey",
+      "unlockedAt",
+      "lastActivityAt"
+    ]);
+  }
+
+  const unlockedSession = await browser.storage.session.get(["isAuthenticated", "sessionKey"]);
+  if (unlockedSession.isAuthenticated && unlockedSession.sessionKey) {
+    if (lockSettings.lockMode === "afterInactivity") {
+      await browser.storage.session.set({ lastActivityAt: now });
+    }
+    return unlockedSession.sessionKey;
   }
 
   let password;
@@ -219,8 +256,29 @@ async function getSessionPassword() {
 
   const sessionKey = await deriveVaultKey(password, masterPassword.vaultSalt);
   await loadAccounts(sessionKey);
-  await browser.storage.session.set({ isAuthenticated: true, sessionKey });
+  await browser.storage.session.set({
+    isAuthenticated: true,
+    sessionKey,
+    unlockedAt: now,
+    lastActivityAt: now
+  });
   return sessionKey;
+}
+
+async function isSessionLocked() {
+  const session = await browser.storage.session.get(["isAuthenticated", "sessionKey"]);
+  return !(session.isAuthenticated && session.sessionKey);
+}
+
+async function recordSessionActivity() {
+  const session = await browser.storage.session.get(["isAuthenticated", "sessionKey"]);
+  if (!(session.isAuthenticated && session.sessionKey)) {
+    return;
+  }
+  const { lockMode } = await getLockSettings();
+  if (lockMode === "afterInactivity") {
+    await browser.storage.session.set({ lastActivityAt: Date.now() });
+  }
 }
 
 async function changePassword(oldKey, newPassword) {
@@ -243,7 +301,12 @@ async function changePassword(oldKey, newPassword) {
     updates.accounts = await encrypt(JSON.stringify(decryptedAccounts), sessionKey);
   }
   await browser.storage.local.set(updates);
-  await browser.storage.session.set({ isAuthenticated: true, sessionKey });
+  await browser.storage.session.set({
+    isAuthenticated: true,
+    sessionKey,
+    unlockedAt: Date.now(),
+    lastActivityAt: Date.now()
+  });
   await browser.storage.session.remove("sessionPassword");
   return sessionKey;
 }

@@ -6,7 +6,9 @@ class Settings{
     showServiceImages;
     allowRemoteImages;
     showAccountUrlButton;
-    constructor(theme, fontSize, nextCode, masterPasswordEnabled, showServiceImages = true, allowRemoteImages = false, showAccountUrlButton = true){
+    lockMode;
+    lockTimeoutMinutes;
+    constructor(theme, fontSize, nextCode, masterPasswordEnabled, showServiceImages = true, allowRemoteImages = false, showAccountUrlButton = true, lockMode = "browser", lockTimeoutMinutes = 15){
         this.theme = theme;
         this.fontSize = fontSize;
         this.nextCode = nextCode;
@@ -14,6 +16,8 @@ class Settings{
         this.showServiceImages = showServiceImages;
         this.allowRemoteImages = allowRemoteImages;
         this.showAccountUrlButton = showAccountUrlButton;
+        this.lockMode = lockMode;
+        this.lockTimeoutMinutes = Number.isFinite(Number(lockTimeoutMinutes)) ? Math.max(1, Number(lockTimeoutMinutes)) : 15;
     }
 }
 
@@ -32,6 +36,8 @@ async function createDefaultSettings(){
         true,
         false,
         true,
+        "browser",
+        15,
     );
 
     await browser.storage.local.set({settings: settings});
@@ -77,4 +83,17 @@ async function getFontSize(){
         return "medium";
 
     return result.settings.fontSize;
+}
+
+async function getLockSettings(){
+    var result = await browser.storage.local.get("settings");
+    var settings = result.settings || {};
+    var lockMode = ["browser", "everyOpen", "afterTime", "afterInactivity"].includes(settings.lockMode)
+        ? settings.lockMode
+        : "browser";
+    var lockTimeoutMinutes = Number(settings.lockTimeoutMinutes);
+    if(!Number.isFinite(lockTimeoutMinutes) || lockTimeoutMinutes < 1){
+        lockTimeoutMinutes = 15;
+    }
+    return { lockMode, lockTimeoutMinutes };
 }

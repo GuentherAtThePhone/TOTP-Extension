@@ -142,6 +142,10 @@ h2 {
     gap: 15px;
 }
 
+.setting[hidden] {
+    display: none;
+}
+
 .setting-note {
     margin: -8px 0 18px;
     color: #64748b;

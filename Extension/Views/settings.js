@@ -5,6 +5,10 @@ const showServiceImagesSelect = document.getElementById("showServiceImagesSelect
 const allowRemoteImagesSelect = document.getElementById("allowRemoteImagesSelect");
 const showAccountUrlButtonSelect = document.getElementById("showAccountUrlButtonSelect");
 const useMasterPasswordSelect = document.getElementById("useMasterPasswordSelect");
+const lockModeSelect = document.getElementById("lockModeSelect");
+const lockTimeoutInput = document.getElementById("lockTimeoutInput");
+const lockTimeoutSetting = document.getElementById("lockTimeoutSetting");
+const lockModeSetting = document.getElementById("lockModeSetting");
 
 const saveBtn = document.getElementById("saveBtn");
 const changePwBtn = document.getElementById("changePwBtn");
@@ -22,7 +26,9 @@ function getSettingsSnapshot() {
         showServiceImages: showServiceImagesSelect.value,
         allowRemoteImages: allowRemoteImagesSelect.value,
         showAccountUrlButton: showAccountUrlButtonSelect.value,
-        masterPasswordEnabled: useMasterPasswordSelect.value
+        masterPasswordEnabled: useMasterPasswordSelect.value,
+        lockMode: lockModeSelect.value,
+        lockTimeoutMinutes: lockTimeoutInput.value
     });
 }
 
@@ -43,13 +49,32 @@ const settingsControls = [
     showServiceImagesSelect,
     allowRemoteImagesSelect,
     showAccountUrlButtonSelect,
-    useMasterPasswordSelect
+    useMasterPasswordSelect,
+    lockModeSelect,
+    lockTimeoutInput
 ];
 
 settingsControls.forEach(control => {
     control.addEventListener("input", updatePendingChangesNotice);
     control.addEventListener("change", updatePendingChangesNotice);
 });
+
+function updateLockTimeoutVisibility() {
+    lockTimeoutSetting.hidden =
+        lockModeSelect.value === "browser" ||
+        lockModeSelect.value === "everyOpen";
+}
+
+function updateLockSettingsVisibility() {
+    const passwordEnabled = useMasterPasswordSelect.value === "true";
+    lockModeSetting.hidden = !passwordEnabled;
+    lockTimeoutSetting.hidden =
+        !passwordEnabled ||
+        lockModeSelect.value === "browser" ||
+        lockModeSelect.value === "everyOpen";
+}
+lockModeSelect.addEventListener("change", updateLockTimeoutVisibility);
+lockModeSelect.addEventListener("input", updateLockTimeoutVisibility);
 
 const popup = document.getElementById("popupOverlay");
 const openBtn = document.getElementById("openPopup");
@@ -97,6 +122,7 @@ useMasterPasswordSelect.addEventListener('change', () => {
         changePwBtn.style.display = "none";
     }
     useMasterPasswordChanged = true;
+    updateLockSettingsVisibility();
 });
 
 browser.storage.local.get("settings").then(async result => {
@@ -136,6 +162,13 @@ browser.storage.local.get("settings").then(async result => {
     allowRemoteImagesSelect.value = (settings.allowRemoteImages === true).toString();
     showAccountUrlButtonSelect.value = (settings.showAccountUrlButton !== false).toString();
     useMasterPasswordSelect.value = settings.masterPasswordEnabled.toString();
+    lockModeSelect.value = ["browser", "everyOpen", "afterTime", "afterInactivity"].includes(settings.lockMode)
+        ? settings.lockMode
+        : "browser";
+    lockTimeoutInput.value = Number(settings.lockTimeoutMinutes) >= 1
+        ? settings.lockTimeoutMinutes
+        : 15;
+    updateLockSettingsVisibility();
     useMasterPasswordChanged = false;
     setSavedSettingsSnapshot();
 });
@@ -148,7 +181,9 @@ async function saveSettings(){
         useMasterPasswordSelect.value === "true",
         showServiceImagesSelect.value === "true",
         allowRemoteImagesSelect.value === "true",
-        showAccountUrlButtonSelect.value === "true"
+        showAccountUrlButtonSelect.value === "true",
+        lockModeSelect.value,
+        Math.max(1, parseInt(lockTimeoutInput.value, 10) || 15)
     );
 
     if(useMasterPasswordChanged){
@@ -163,11 +198,40 @@ async function saveSettings(){
                 useMasterPasswordSelect.value = "false";
             }
         }else{ // Masterpassword got deactivated
-            const sessionKey = await getSessionPassword();
+            const session = await browser.storage.session.get(["sessionKey"]);
+            let sessionKey = session.sessionKey;
+
+            if(!sessionKey){
+                let password;
+                let validPassword = false;
+                while(!validPassword){
+                    password = prompt(browser.i18n.getMessage('enterNewPasswordText'));
+                    if(!password) break;
+                    validPassword = await isMasterPassword(password);
+                }
+
+                if(validPassword){
+                    const passwordRecord = await browser.storage.local.get("masterPassword");
+                    if(passwordRecord.masterPassword && passwordRecord.masterPassword.vaultSalt){
+                        sessionKey = await deriveVaultKey(password, passwordRecord.masterPassword.vaultSalt);
+                    }
+                }
+            }
+
+            if(!sessionKey){
+                return;
+            }
+
             const accounts = await loadAccounts(sessionKey);
             await browser.storage.local.set({ accounts, masterPasswordEnabled: false });
             await browser.storage.local.remove("masterPassword");
-            await browser.storage.session.remove(["isAuthenticated", "sessionKey", "sessionPassword"]);
+            await browser.storage.session.remove([
+                "isAuthenticated",
+                "sessionKey",
+                "sessionPassword",
+                "unlockedAt",
+                "lastActivityAt"
+            ]);
         }
     }
 
@@ -178,7 +242,9 @@ async function saveSettings(){
         useMasterPasswordSelect.value === "true",
         showServiceImagesSelect.value === "true",
         allowRemoteImagesSelect.value === "true",
-        showAccountUrlButtonSelect.value === "true"
+        showAccountUrlButtonSelect.value === "true",
+        lockModeSelect.value,
+        Math.max(1, parseInt(lockTimeoutInput.value, 10) || 15)
     );
 
     await browser.storage.local.set({settings});

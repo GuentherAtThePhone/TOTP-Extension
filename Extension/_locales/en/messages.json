@@ -212,5 +212,23 @@
   },
   "confirmResetAddonText":{
     "message" : "Do you really want to reset the addon? All saved accounts and settings will be deleted."
+  },
+  "lockModeText":{
+    "message": "Lock extension"
+  },
+  "lockModeBrowserText":{
+    "message": "Keep unlocked for browser session"
+  },
+  "lockModeEveryOpenText":{
+    "message": "Require password every time opened"
+  },
+  "lockModeAfterTimeText":{
+    "message": "Lock after X minutes"
+  },
+  "lockModeAfterInactivityText":{
+    "message": "Lock after X minutes of inactivity"
+  },
+  "lockTimeoutText":{
+    "message": "Minutes"
   }
 }

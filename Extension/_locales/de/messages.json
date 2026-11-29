@@ -212,5 +212,23 @@
   },
   "confirmResetAddonText":{
     "message" : "Möchtest du das Addon wirklich zurücksetzen? Alle gespeicherten Accounts und Einstellungen werden gelöscht."
+  },
+  "lockModeText":{
+    "message": "Extension sperren"
+  },
+  "lockModeBrowserText":{
+    "message": "Für die Browser-Sitzung entsperrt bleiben"
+  },
+  "lockModeEveryOpenText":{
+    "message": "Bei jedem Öffnen Passwort verlangen"
+  },
+  "lockModeAfterTimeText":{
+    "message": "Nach X Minuten sperren"
+  },
+  "lockModeAfterInactivityText":{
+    "message": "Nach X Minuten Inaktivität sperren"
+  },
+  "lockTimeoutText":{
+    "message": "Minuten"
   }
 }
