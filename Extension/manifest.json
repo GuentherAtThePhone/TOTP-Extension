@@ -15,9 +15,6 @@
   "permissions": [
     "storage"
   ],
-  "optional_permissions": [
-    "clipboardWrite"
-  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "authenticator@aldaror",

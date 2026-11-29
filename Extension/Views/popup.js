@@ -2,6 +2,14 @@
 const settingsBtn = document.getElementById("settingsBtn");
 const accountsView = document.getElementById("accountsView");
 const accountsDiv = document.getElementById("accounts");
+const shareView = document.getElementById("shareView");
+const shareUrlInput = document.getElementById("shareUrl");
+const shareQrCanvas = document.getElementById("shareQrCode");
+const closeShareViewBtn = document.getElementById("closeShareView");
+const copyShareUrlBtn = document.getElementById("copyShareUrl");
+const saveShareQrCodeBtn = document.getElementById("saveShareQrCode");
+copyShareUrlBtn.title = browser.i18n.getMessage("copyText");
+copyShareUrlBtn.setAttribute("aria-label", browser.i18n.getMessage("copyText"));
 const addAccountBtn = document.getElementById("addAccount");
 const exportAccountsBtn = document.getElementById("exportAccounts");
 
@@ -59,6 +67,9 @@ settingsBtn.addEventListener("click", () => {
 });
 
 addAccountBtn.addEventListener("click", () => showAddOptions());
+closeShareViewBtn.addEventListener("click", showAccountsView);
+copyShareUrlBtn.addEventListener("click", () => copyAccountUrl(shareUrlInput.value, copyShareUrlBtn));
+saveShareQrCodeBtn.addEventListener("click", saveShareQrCode);
 
 exportAccountsBtn.addEventListener("click", () => {
   if (!accounts.length) {
@@ -300,6 +311,7 @@ function showAddView(editIndex = null) {
 function showAccountsView() {
   editingIndex = null;
   addAccountView.style.display = "none";
+  shareView.style.display = "none";
   urlEntryView.style.display = "none";
   accountsView.style.display = "flex";
   manualEntryView.style.display = "none";
@@ -315,7 +327,7 @@ function isHOTP(account) {
   return String(account.type).toUpperCase() === "HOTP";
 }
 
-async function copyAccountUrl(account, button) {
+function showShareView(account) {
   const url = accountToOtpAuthUrl(account);
   if (!url) {
     alert(browser.i18n.getMessage("accountUrlCopyFailedText"));
@@ -323,15 +335,37 @@ async function copyAccountUrl(account, button) {
   }
 
   try {
-    const clipboardPermissions = ["clipboardWrite"];
-    const granted = await browser.permissions.request({
-      permissions: clipboardPermissions
-    });
-    if (!granted) {
-      alert(browser.i18n.getMessage("clipboardPermissionRequiredText"));
-      return;
-    }
+    drawQrCode(shareQrCanvas, generateQrCode(url));
+  } catch (error) {
+    console.error("Failed to generate the account QR code:", error);
+    alert(browser.i18n.getMessage("qrCodeGenerationFailedText"));
+    return;
+  }
 
+  shareUrlInput.value = url;
+  accountsView.style.display = "none";
+  shareView.style.display = "flex";
+}
+
+function drawQrCode(canvas, matrix) {
+  const scale = 6;
+  const quietZone = 4;
+  const size = (matrix.length + quietZone * 2) * scale;
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  const isDarkMode = document.body.classList.contains("dark");
+  context.fillStyle = isDarkMode ? "#1e293b" : "#fff";
+  context.fillRect(0, 0, size, size);
+  context.fillStyle = isDarkMode ? "#e2e8f0" : "#000";
+
+  matrix.forEach((row, y) => row.forEach((isDark, x) => {
+    if (isDark) context.fillRect((x + quietZone) * scale, (y + quietZone) * scale, scale, scale);
+  }));
+}
+
+async function copyAccountUrl(url, button) {
+  try {
     await navigator.clipboard.writeText(url);
     button.classList.add("copied");
     setTimeout(() => button.classList.remove("copied"), 600);
@@ -339,6 +373,24 @@ async function copyAccountUrl(account, button) {
     console.error("Failed to copy the account URL:", error);
     alert(browser.i18n.getMessage("accountUrlCopyFailedText"));
   }
+}
+
+function saveShareQrCode() {
+  shareQrCanvas.toBlob(blob => {
+    if (!blob) {
+      alert(browser.i18n.getMessage("qrCodeDownloadFailedText"));
+      return;
+    }
+
+    const downloadUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = "qr-code.png";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+  }, "image/png");
 }
 
 function getDragAfterElement(container, y) {
@@ -560,16 +612,16 @@ async function renderAccounts() {
 
     actionButtons.appendChild(editBtn);
     if (showAccountUrlButton) {
-      const copyUrlBtn = document.createElement("button");
-      copyUrlBtn.className = "edit-btn copy-url-btn";
-      copyUrlBtn.textContent = "🔗";
-      copyUrlBtn.title = browser.i18n.getMessage("copyAccountUrlText");
-      copyUrlBtn.setAttribute("aria-label", browser.i18n.getMessage("copyAccountUrlText"));
-      copyUrlBtn.addEventListener("click", event => {
+      const shareBtn = document.createElement("button");
+      shareBtn.className = "edit-btn share-btn";
+      shareBtn.textContent = "🔗";
+      shareBtn.title = browser.i18n.getMessage("shareAccountText");
+      shareBtn.setAttribute("aria-label", browser.i18n.getMessage("shareAccountText"));
+      shareBtn.addEventListener("click", event => {
         event.stopPropagation();
-        copyAccountUrl(acc, copyUrlBtn);
+        showShareView(acc);
       });
-      actionButtons.appendChild(copyUrlBtn);
+      actionButtons.appendChild(shareBtn);
     }
     right.appendChild(timerEl);
     right.appendChild(actionButtons);

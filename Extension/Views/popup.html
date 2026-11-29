@@ -18,6 +18,19 @@
             <button id="exportAccounts" data-i18n="exportAccounts"></button>
         </div>
 
+        <div id="shareView" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+            <button id="closeShareView" class="share-close-btn" data-i18n="backBtnText"></button>
+            <h3 id="shareTitle" data-i18n="shareAccountTitle"></h3>
+            <label for="shareUrl" data-i18n="accountUrlLabel"></label>
+            <div class="share-link-row">
+                <input id="shareUrl" type="text" readonly />
+                <button id="copyShareUrl" class="copy-share-url-btn">⧉</button>
+            </div>
+            <label data-i18n="qrCodeLabel"></label>
+            <canvas id="shareQrCode"></canvas>
+            <button id="saveShareQrCode" data-i18n="saveQrCodeText"></button>
+        </div>
+
         <div id="addAccountView" style="display:none;">
 
             <button id="importBtn" data-i18n="importBtnText"></button>
@@ -106,6 +119,7 @@
         <script src="../Models/converter.js"></script>
         <script src="../Models/encryption.js"></script>
         <script src="../Models/settingsModel.js"></script>
+        <script src="../Models/qr-code.js"></script>
         <script src="popup.js"></script>
     </body>
 </html>

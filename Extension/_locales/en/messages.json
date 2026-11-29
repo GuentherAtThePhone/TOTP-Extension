@@ -163,13 +163,34 @@
     "message": "Allow loading images from the internet"
   },
   "showAccountUrlButtonText":{
-    "message": "Show account URL copy button"
+    "message": "Show account share button"
   },
-  "copyAccountUrlText":{
-    "message": "Copy account URL"
+  "shareAccountText":{
+    "message": "Share account"
   },
-  "clipboardPermissionRequiredText":{
-    "message": "Clipboard access is required to copy the account URL."
+  "shareAccountTitle":{
+    "message": "Share account"
+  },
+  "accountUrlLabel":{
+    "message": "Account URL"
+  },
+  "qrCodeLabel":{
+    "message": "QR code"
+  },
+  "copyText":{
+    "message": "Copy"
+  },
+  "backBtnText":{
+    "message": "Back"
+  },
+  "saveQrCodeText":{
+    "message": "Save QR code"
+  },
+  "qrCodeGenerationFailedText":{
+    "message": "Could not generate the QR code."
+  },
+  "qrCodeDownloadFailedText":{
+    "message": "Could not save the QR code."
   },
   "accountUrlCopyFailedText":{
     "message": "Could not copy the account URL to the clipboard."
