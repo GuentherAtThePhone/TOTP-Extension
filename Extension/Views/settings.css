@@ -64,6 +64,7 @@ body.dark .below-container a {
 
 .popup a {
     color: var(--accent);
+    align-self: flex-start;
 }
 
 body.dark .popup a {
