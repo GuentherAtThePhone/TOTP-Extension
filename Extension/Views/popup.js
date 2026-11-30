@@ -466,6 +466,19 @@ function getLogoColors(initials) {
   };
 }
 
+function getBundledLogoPath(serviceName) {
+  const slug = serviceName
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/\./g, "dot")
+    .replace(/\+/g, "plus")
+    .replace(/[^a-z0-9]/g, "");
+
+  return slug ? `logos/${slug}.svg` : null;
+}
+
 async function renderAccounts() {
 
   accountsDiv.innerHTML = "";
@@ -520,7 +533,9 @@ async function renderAccounts() {
     const serviceName = String(acc.issuer || acc.label || acc.account || "").trim();
     const initials = serviceName.slice(0, 2).toUpperCase();
     const logoColors = getLogoColors(initials);
-    logoEl.textContent = initials;
+    const initialsEl = document.createElement("span");
+    initialsEl.textContent = initials;
+    logoEl.appendChild(initialsEl);
     logoEl.style.backgroundColor = logoColors.background;
     logoEl.style.color = logoColors.foreground;
     logoEl.setAttribute("role", "img");
@@ -530,16 +545,32 @@ async function renderAccounts() {
       /^data:image\/(?:avif|gif|jpeg|png|webp);base64,/i.test(acc.image);
     const isRemoteImage = allowRemoteImages && typeof acc.image === "string" &&
       /^https?:\/\//i.test(acc.image);
-    const imageUrl = showServiceImages && (isDataImage || isRemoteImage)
+    const accountImageUrl = showServiceImages && (isDataImage || isRemoteImage)
       ? acc.image
       : null;
+    const bundledLogoPath = showServiceImages && !accountImageUrl
+      ? getBundledLogoPath(serviceName)
+      : null;
+    const imageUrl = accountImageUrl || (bundledLogoPath
+      ? browser.runtime.getURL(bundledLogoPath)
+      : null);
     if (imageUrl) {
       const imageEl = document.createElement("img");
-      imageEl.src = imageUrl;
       imageEl.alt = "";
-      if (/^https?:\/\//i.test(imageUrl)) imageEl.referrerPolicy = "no-referrer";
-      imageEl.addEventListener("error", () => imageEl.remove());
+      if (bundledLogoPath && !accountImageUrl) {
+        imageEl.className = "bundled-service-logo";
+        imageEl.addEventListener("load", () => {
+          initialsEl.hidden = true;
+          logoEl.style.backgroundColor = "transparent";
+          logoEl.classList.add("has-bundled-logo");
+        });
+        imageEl.addEventListener("error", () => imageEl.remove());
+      } else {
+        if (/^https?:\/\//i.test(imageUrl)) imageEl.referrerPolicy = "no-referrer";
+        imageEl.addEventListener("error", () => imageEl.remove());
+      }
       logoEl.appendChild(imageEl);
+      imageEl.src = imageUrl;
     }
 
     const right = document.createElement("div");

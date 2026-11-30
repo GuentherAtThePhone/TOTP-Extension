@@ -108,6 +108,16 @@ body {
   object-fit: cover;
 }
 
+.account-logo.has-bundled-logo {
+  background: transparent;
+}
+
+.account-logo img.bundled-service-logo {
+  box-sizing: border-box;
+  object-fit: contain;
+  padding: 5px;
+}
+
 .account-content {
   flex: 1;
   display: flex;
