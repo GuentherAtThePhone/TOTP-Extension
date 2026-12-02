@@ -211,6 +211,10 @@ label {
     margin-top: 30px;
 }
 
+#resetAddonBtn {
+    margin-right: auto;
+}
+
 /* Select Anpassung */
 select {
     background: var(--card);
