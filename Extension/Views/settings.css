@@ -153,6 +153,25 @@ h2 {
     font-size: var(--smallText);
 }
 
+.timeout-input-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#lockTimeoutInput {
+    width: 5em;
+    text-align: right;
+}
+
+.timeout-unit {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--border);
+    color: var(--text);
+    font-size: var(--smallText);
+}
+
 label {
     font-weight: 500;
 }

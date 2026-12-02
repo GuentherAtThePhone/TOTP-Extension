@@ -85,8 +85,11 @@
       </div>
 
       <div class="setting" id="lockTimeoutSetting">
-        <label data-i18n="lockTimeoutText"></label>
-        <input id="lockTimeoutInput" type="number" min="1" max="1440" step="1" value="15">
+        <label for="lockTimeoutInput" data-i18n="lockTimeoutText"></label>
+        <div class="timeout-input-group">
+          <input id="lockTimeoutInput" type="number" min="1" max="1440" step="1" value="15">
+          <span class="timeout-unit" data-i18n="lockTimeoutUnitText"></span>
+        </div>
       </div>
 
       <div class="button-group">

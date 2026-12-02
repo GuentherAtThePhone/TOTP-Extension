@@ -229,6 +229,9 @@
     "message": "Nach X Minuten Inaktivität sperren"
   },
   "lockTimeoutText":{
+    "message": "Sperren nach"
+  },
+  "lockTimeoutUnitText":{
     "message": "Minuten"
   }
 }
