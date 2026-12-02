@@ -55,6 +55,7 @@ var showServiceImages;
 var allowRemoteImages;
 var showAccountUrlButton;
 let draggedElement = null;
+const bundledLogoLuminanceCache = new Map();
 
 // ------------------ Button Event Listeners ------------------
 
@@ -479,6 +480,32 @@ function getBundledLogoPath(serviceName) {
   return slug ? `logos/${slug}.svg` : null;
 }
 
+function getBundledLogoLuminance(imageUrl) {
+  if (!bundledLogoLuminanceCache.has(imageUrl)) {
+    bundledLogoLuminanceCache.set(imageUrl, (async () => {
+      const response = await fetch(imageUrl);
+      if (!response.ok) {
+        throw new Error(`Failed to load bundled logo for contrast check: ${response.status}`);
+      }
+
+      const svg = await response.text();
+      const fill = svg.match(/\bfill\s*=\s*["']#([0-9a-f]{6})["']/i);
+      if (!fill) {
+        return null;
+      }
+
+      const channels = [0, 2, 4].map(offset => {
+        const channel = parseInt(fill[1].slice(offset, offset + 2), 16) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    })());
+  }
+
+  return bundledLogoLuminanceCache.get(imageUrl);
+}
+
 async function renderAccounts() {
 
   accountsDiv.innerHTML = "";
@@ -561,8 +588,17 @@ async function renderAccounts() {
         imageEl.className = "bundled-service-logo";
         imageEl.addEventListener("load", () => {
           initialsEl.hidden = true;
-          logoEl.style.backgroundColor = "transparent";
+          logoEl.style.removeProperty("background-color");
           logoEl.classList.add("has-bundled-logo");
+          if (document.body.classList.contains("dark")) {
+            getBundledLogoLuminance(imageUrl)
+              .then(luminance => {
+                if (luminance !== null && luminance < 0.16) {
+                  logoEl.classList.add("needs-light-backdrop");
+                }
+              })
+              .catch(error => console.error("Failed to check bundled logo contrast:", error));
+          }
         });
         imageEl.addEventListener("error", () => imageEl.remove());
       } else {

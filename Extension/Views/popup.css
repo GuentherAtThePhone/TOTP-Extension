@@ -113,6 +113,10 @@ body {
   background: transparent;
 }
 
+body.dark .account-logo.has-bundled-logo.needs-light-backdrop {
+  background: #ffffff;
+}
+
 .account-logo img.bundled-service-logo {
   box-sizing: border-box;
   object-fit: contain;
