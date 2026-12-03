@@ -121,11 +121,6 @@ function buildQrMatrix(version, codewords) {
   setFinder(size - 4, 3);
   setFinder(3, size - 4);
 
-  for (let i = 8; i < size - 8; i++) {
-    if (matrix[6][i] === null) matrix[6][i] = i % 2 === 0;
-    if (matrix[i][6] === null) matrix[i][6] = i % 2 === 0;
-  }
-
   const alignmentPositions = [
     [],
     [],
@@ -149,6 +144,11 @@ function buildQrMatrix(version, codewords) {
         }
       }
     }
+  }
+
+  for (let i = 8; i < size - 8; i++) {
+    if (matrix[6][i] === null) matrix[6][i] = i % 2 === 0;
+    if (matrix[i][6] === null) matrix[i][6] = i % 2 === 0;
   }
 
   if (version >= 7) {
