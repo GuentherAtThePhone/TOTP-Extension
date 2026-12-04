@@ -801,12 +801,19 @@ function saveUIState() {
 function restoreUIState(state) {
   if(state === undefined) return;
   if (state.currentView === "add") {
+    if (state.editingIndex != null && !accounts[state.editingIndex]) {
+      showAccountsView();
+      return;
+    }
+
     showAddView(state.editingIndex);
 
     if (state.draft) {
       issuerInput.value = state.draft.issuer || "";
       accountInput.value = state.draft.account || state.draft.name || "";
-      secretInput.value = "";
+      if (state.editingIndex == null) {
+        secretInput.value = "";
+      }
       digitsInput.value = state.draft.digits || 6;
       algorithmInput.value = state.draft.algorithm || "SHA-1";
       periodInput.value = state.draft.period || 30;
