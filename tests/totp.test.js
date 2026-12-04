@@ -135,12 +135,16 @@ describe('TOTP generation', () => {
       assert.equal(await generateTOTP(SHA1_SECRET, 8, 30, 'SHA-384'), '79460785');
     });
 
-    it('rejects SHA-224 because Web Crypto does not support it', async (t) => {
+    it('supports SHA-224 (including keys longer than the 64-byte HMAC block size)', async (t) => {
       t.mock.method(Date, 'now', () => 59_000);
-      await assert.rejects(
-        () => generateTOTP(SHA1_SECRET, 6, 30, 'SHA-224'),
-        /Unrecognized algorithm name|NotSupportedError/i
-      );
+      assert.equal(await generateTOTP(SHA1_SECRET, 8, 30, 'SHA-224'), '45812810');
+      assert.equal(await generateTOTP(SHA1_SECRET, 6, 30, 'SHA-224'), '812810');
+
+      const longSecret = SHA1_SECRET.repeat(4); // 80 bytes (> 64-byte block size)
+      assert.equal(await generateTOTP(longSecret, 6, 30, 'SHA-224'), '852314');
+
+      t.mock.method(Date, 'now', () => 1111111109_000);
+      assert.equal(await generateTOTP(SHA1_SECRET, 8, 30, 'SHA-224'), '71712959');
     });
   });
 
