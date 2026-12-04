@@ -1,395 +1,379 @@
-/**
- * Unit Tests for Converter & Import Functions (converter.js).
- */
+const fs = require('node:fs');
+const path = require('node:path');
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadExtensionScripts } = require('./helpers/load-script.js');
 
-describe('Converter & Import Utilities', () => {
-  describe('normalizeAlgo()', () => {
-    it('should normalize various SHA casing and formatting', () => {
-      expect(normalizeAlgo('sha1')).toBe('SHA-1');
-      expect(normalizeAlgo('SHA-1')).toBe('SHA-1');
-      expect(normalizeAlgo('SHA1')).toBe('SHA-1');
-      expect(normalizeAlgo('sha256')).toBe('SHA-256');
-      expect(normalizeAlgo('SHA-256')).toBe('SHA-256');
-      expect(normalizeAlgo('SHA256')).toBe('SHA-256');
-      expect(normalizeAlgo('SHA384')).toBe('SHA-384');
-      expect(normalizeAlgo('sha-512')).toBe('SHA-512');
-      expect(normalizeAlgo('SHA512')).toBe('SHA-512');
+const TEST_FILES_DIR = path.resolve(__dirname, 'TestFiles');
+
+function setupConverterEnv({ alerts = [], prompts = [] } = {}) {
+  const window = {
+    alert(msg) {
+      alerts.push(msg);
+    },
+    prompt(msg) {
+      return prompts.length > 0 ? prompts.shift() : '';
+    },
+  };
+
+  const ctx = loadExtensionScripts(['Models/account.js', 'Models/converter.js'], {
+    window,
+    URLSearchParams: globalThis.URLSearchParams,
+    console: { warn() {}, error() {}, debug() {} },
+  });
+
+  return { ctx, alerts };
+}
+
+/** Encodes a non-negative integer as a protobuf varint. */
+function encodeVarint(n) {
+  const out = [];
+  let v = n >>> 0;
+  while (v >= 0x80) {
+    out.push((v & 0x7f) | 0x80);
+    v >>>= 7;
+  }
+  out.push(v);
+  return out;
+}
+
+function encodeBytesField(fieldNumber, bytes) {
+  return [(fieldNumber << 3) | 2, ...encodeVarint(bytes.length), ...bytes];
+}
+
+function encodeVarintField(fieldNumber, value) {
+  return [(fieldNumber << 3) | 0, ...encodeVarint(value)];
+}
+
+/** Builds a base64url `otpauth-migration://offline?data=...` payload from OTPParameters specs. */
+function buildGoogleMigrationUri(entries) {
+  const payload = [];
+  for (const entry of entries) {
+    const msg = [
+      ...encodeBytesField(1, entry.secretBytes),
+      ...(entry.name ? encodeBytesField(2, Buffer.from(entry.name, 'utf8')) : []),
+      ...(entry.issuer ? encodeBytesField(3, Buffer.from(entry.issuer, 'utf8')) : []),
+      ...(entry.algorithm != null ? encodeVarintField(4, entry.algorithm) : []),
+      ...(entry.digits != null ? encodeVarintField(5, entry.digits) : []),
+      ...(entry.type != null ? encodeVarintField(6, entry.type) : []),
+      ...(entry.counter != null ? encodeVarintField(7, entry.counter) : []),
+    ];
+    payload.push(...encodeBytesField(1, msg));
+  }
+  const b64url = Buffer.from(payload).toString('base64url');
+  return `otpauth-migration://offline?data=${b64url}`;
+}
+
+describe('converter.js', () => {
+  describe('normalizeAlgo and optionalNumber', () => {
+    it('normalizes supported algorithm strings and rejects unknown ones', () => {
+      const { ctx } = setupConverterEnv();
+      assert.equal(ctx.normalizeAlgo('sha1'), 'SHA-1');
+      assert.equal(ctx.normalizeAlgo('SHA-224'), 'SHA-224');
+      assert.equal(ctx.normalizeAlgo('sha256'), 'SHA-256');
+      assert.equal(ctx.normalizeAlgo('SHA-384'), 'SHA-384');
+      assert.equal(ctx.normalizeAlgo('sha512'), 'SHA-512');
+      assert.equal(ctx.normalizeAlgo('MD5'), null);
+      assert.equal(ctx.normalizeAlgo(''), null);
     });
 
-    it('should return null for unsupported algorithms or falsy input', () => {
-      expect(normalizeAlgo('MD5')).toBeNull();
-      expect(normalizeAlgo('')).toBeNull();
-      expect(normalizeAlgo(null)).toBeNull();
-      expect(normalizeAlgo(undefined)).toBeNull();
+    it('parses optional numbers and returns undefined for empty or non-finite values', () => {
+      const { ctx } = setupConverterEnv();
+      assert.equal(ctx.optionalNumber('8'), 8);
+      assert.equal(ctx.optionalNumber(0), 0);
+      assert.equal(ctx.optionalNumber(''), undefined);
+      assert.equal(ctx.optionalNumber(null), undefined);
+      assert.equal(ctx.optionalNumber('abc'), undefined);
     });
   });
 
-  describe('Base64 & Base32 Conversions', () => {
-    it('should convert URL-safe base64 to standard base64 with padding', () => {
-      // '-' -> '+', '_' -> '/', padding with '='
-      expect(base64UrlToBase64('ab-_cd')).toBe('ab+/cd==');
+  describe('parseOtpauth and accountToOtpAuthUrl', () => {
+    it('parses a TOTP URI with issuer, algorithm, digits, period, and image', async () => {
+      const { ctx } = setupConverterEnv();
+      const acc = await ctx.parseOtpauth(
+        'otpauth://totp/GitHub:octocat%40github.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA256&digits=8&period=60&image=github.svg'
+      );
+
+      assert.equal(acc.type, 'TOTP');
+      assert.equal(acc.secret, 'JBSWY3DPEHPK3PXP');
+      assert.equal(acc.issuer, 'GitHub');
+      assert.equal(acc.account, 'octocat@github.com');
+      assert.equal(acc.algorithm, 'SHA-256');
+      assert.equal(acc.digits, 8);
+      assert.equal(acc.period, 60);
+      assert.equal(acc.image, 'github.svg');
     });
 
-    it('should decode base64 string to Uint8Array', () => {
-      const bytes = base64ToBytes('SGVsbG8='); // "Hello"
-      expect(bytes).toHaveLength(5);
-      expect(new TextDecoder().decode(bytes)).toBe('Hello');
+    it('parses an HOTP URI with counter and supports interval fallback for TOTP', async () => {
+      const { ctx } = setupConverterEnv();
+      const hotp = await ctx.parseOtpauth(
+        'otpauth://hotp/Example:alice?secret=GEZDGNBVGY3TQOJQ&counter=42&digits=6'
+      );
+      assert.equal(hotp.type, 'HOTP');
+      assert.equal(hotp.counter, 42);
+      assert.equal('period' in hotp, false);
+
+      const totpInterval = await ctx.parseOtpauth(
+        'otpauth://totp/Svc:user?secret=GEZDGNBVGY3TQOJQ&interval=45'
+      );
+      assert.equal(totpInterval.period, 45);
     });
 
-    it('should encode Uint8Array bytes to Base32 string', () => {
-      const bytes = new TextEncoder().encode('Hello');
-      expect(base32Encode(bytes)).toBe('JBSWY3DP');
-    });
-  });
-
-  describe('readVarint()', () => {
-    it('should decode single-byte varints', () => {
-      const bytes = new Uint8Array([0x01, 0x2A]);
-      expect(readVarint(bytes, 0)).toEqual({ value: 1, length: 1 });
-      expect(readVarint(bytes, 1)).toEqual({ value: 42, length: 1 });
+    it('returns null for invalid or unsupported otpauth URIs', async () => {
+      const { ctx } = setupConverterEnv();
+      assert.equal(await ctx.parseOtpauth('https://example.com'), null);
+      assert.equal(await ctx.parseOtpauth('otpauth://steam/user?secret=ABC'), null);
+      assert.equal(await ctx.parseOtpauth('otpauth://totp/user'), null);
+      assert.equal(await ctx.parseOtpauth('not-a-url'), null);
     });
 
-    it('should decode multi-byte varints', () => {
-      // 300 = 0xAC 0x02
-      const bytes = new Uint8Array([0xAC, 0x02]);
-      expect(readVarint(bytes, 0)).toEqual({ value: 300, length: 2 });
-    });
-  });
-
-  describe('parseOtpauth()', () => {
-    it('should parse standard TOTP URI correctly', async () => {
-      const uri = 'otpauth://totp/GitHub:octocat?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA1&digits=6&period=30&image=https%3A%2F%2Fexample.com%2Fgithub.png';
-      const acc = await parseOtpauth(uri);
-
-      expect(acc).toBeDefined();
-      expect(acc instanceof Account).toBe(true);
-      expect(acc.secret).toBe('JBSWY3DPEHPK3PXP');
-      expect(acc.name).toBeUndefined();
-      expect(acc.issuer).toBe('GitHub');
-      expect(acc.account).toBe('octocat');
-      expect(acc.digits).toBe(6);
-      expect(acc.algorithm).toBe('SHA-1');
-      expect(acc.type).toBe('TOTP');
-      expect(acc.period).toBe(30);
-      expect(acc.image).toBe('https://example.com/github.png');
-    });
-
-    it('should preserve a plain label and apply defaults when URI parameters are absent', async () => {
-      const acc = await parseOtpauth('otpauth://totp/UnqualifiedLabel?secret=JBSWY3DPEHPK3PXP');
-
-      expect(acc.label).toBe('UnqualifiedLabel');
-      expect(acc.account).toBeUndefined();
-      expect(acc.issuer).toBeUndefined();
-      expect(acc.digits).toBe(6);
-      expect(acc.algorithm).toBe('SHA-1');
-      expect(acc.period).toBe(30);
-    });
-
-    describe('accountToOtpAuthUrl()', () => {
-      it('should generate a standards-compatible TOTP URL from account details', () => {
-        const url = accountToOtpAuthUrl(new Account(
-          'PB4XU',
-          'example.com:user@example.com',
-          'user@example.com',
-          'example.com',
-          6,
-          'SHA-1',
-          'TOTP',
-          undefined,
-          30
-        ));
-
-        const parsed = new URL(url);
-        expect(parsed.protocol).toBe('otpauth:');
-        expect(parsed.hostname).toBe('totp');
-        expect(decodeURIComponent(parsed.pathname.slice(1))).toBe('example.com:user@example.com');
-        expect(parsed.searchParams.get('digits')).toBe('6');
-        expect(parsed.searchParams.get('algorithm')).toBe('SHA1');
-        expect(parsed.searchParams.get('secret')).toBe('PB4XU');
-        expect(parsed.searchParams.get('issuer')).toBe('example.com');
-        expect(parsed.searchParams.get('period')).toBe('30');
+    it('round-trips TOTP and HOTP accounts via accountToOtpAuthUrl', async () => {
+      const { ctx } = setupConverterEnv();
+      const totpUrl = ctx.accountToOtpAuthUrl({
+        type: 'TOTP',
+        secret: 'JBSWY3DPEHPK3PXP',
+        issuer: 'GitHub',
+        account: 'octocat',
+        digits: 8,
+        algorithm: 'SHA-512',
+        period: 60,
       });
+      const parsedTotp = await ctx.parseOtpauth(totpUrl);
+      assert.equal(parsedTotp.type, 'TOTP');
+      assert.equal(parsedTotp.secret, 'JBSWY3DPEHPK3PXP');
+      assert.equal(parsedTotp.issuer, 'GitHub');
+      assert.equal(parsedTotp.account, 'octocat');
+      assert.equal(parsedTotp.digits, 8);
+      assert.equal(parsedTotp.algorithm, 'SHA-512');
+      assert.equal(parsedTotp.period, 60);
 
-      it('should include the counter for HOTP accounts', () => {
-        const url = accountToOtpAuthUrl(new Account(
-          'PB4XU',
-          'Example',
-          'Example',
-          'example.com',
-          6,
-          'SHA-1',
-          'HOTP',
-          42,
-          0
-        ));
-
-        const parsed = new URL(url);
-        expect(parsed.hostname).toBe('hotp');
-        expect(parsed.searchParams.get('counter')).toBe('42');
-        expect(parsed.searchParams.get('period')).toBeNull();
+      const hotpUrl = ctx.accountToOtpAuthUrl({
+        type: 'HOTP',
+        secret: 'GEZDGNBVGY3TQOJQ',
+        label: 'MyApp:bob',
+        digits: 6,
+        algorithm: 'SHA-1',
+        counter: 7,
       });
+      const parsedHotp = await ctx.parseOtpauth(hotpUrl);
+      assert.equal(parsedHotp.type, 'HOTP');
+      assert.equal(parsedHotp.issuer, 'MyApp');
+      assert.equal(parsedHotp.account, 'bob');
+      assert.equal(parsedHotp.counter, 7);
 
-      it('should use the label as the account when no account field is set', () => {
-        const url = accountToOtpAuthUrl({
-          type: 'TOTP',
-          secret: 'PB4XU',
-          label: 'example.com:user@example.com',
-          issuer: 'example.com'
-        });
-
-        const parsed = new URL(url);
-        expect(decodeURIComponent(parsed.pathname.slice(1))).toBe('example.com:user@example.com');
-        expect(parsed.searchParams.get('digits')).toBe('6');
-        expect(parsed.searchParams.get('algorithm')).toBe('SHA1');
-        expect(parsed.searchParams.get('period')).toBe('30');
-      });
-    });
-
-    it('should parse TOTP URI with custom parameters', async () => {
-      const uri = 'otpauth://totp/CustomCorp:admin?secret=HXDMVJECJJWSRB3H&issuer=CustomCorp&algorithm=SHA256&digits=8&period=60';
-      const acc = await parseOtpauth(uri);
-
-      expect(acc).toBeDefined();
-      expect(acc.account).toBe('admin');
-      expect(acc.issuer).toBe('CustomCorp');
-      expect(acc.digits).toBe(8);
-      expect(acc.algorithm).toBe('SHA-256');
-      expect(acc.period).toBe(60);
-    });
-
-    it('should parse HOTP URI with counter', async () => {
-      const uri = 'otpauth://hotp/Example?secret=PB4XU&counter=42&issuer=example.com';
-      const acc = await parseOtpauth(uri);
-
-      expect(acc).toBeDefined();
-      expect(acc.type).toBe('HOTP');
-      expect(acc.counter).toBe(42);
-      expect(acc.period).toBeUndefined();
-      expect(acc.issuer).toBe('example.com');
-    });
-
-    it('should reject unsupported OTP types', async () => {
-      expect(await parseOtpauth('otpauth://steam/Example?secret=PB4XU')).toBeNull();
-    });
-
-    it('should handle URL-encoded characters in account label', async () => {
-      const uri = 'otpauth://totp/My%20Company%3Atest%40domain.com?secret=JBSWY3DPEHPK3PXP';
-      const acc = await parseOtpauth(uri);
-
-      expect(acc).toBeDefined();
-      expect(acc.issuer).toBe('My Company');
-      expect(acc.account).toBe('test@domain.com');
-    });
-
-    it('should return null for non-otpauth protocol', async () => {
-      expect(await parseOtpauth('https://example.com/totp?secret=JBSWY3DPEHPK3PXP')).toBeNull();
-    });
-
-    it('should return null when secret query parameter is missing', async () => {
-      expect(await parseOtpauth('otpauth://totp/Test:user?issuer=Test')).toBeNull();
-    });
-
-    it('should return null for invalid URL string', async () => {
-      expect(await parseOtpauth('invalid-uri')).toBeNull();
+      assert.equal(ctx.accountToOtpAuthUrl({ type: 'STEAM', secret: 'ABC' }), null);
+      assert.equal(ctx.accountToOtpAuthUrl({ type: 'TOTP' }), null);
     });
   });
 
-  describe('Google Authenticator Migration (otpauth-migration)', () => {
-    // Helper to generate a minimal Protobuf payload matching Google Authenticator migration format
-    function createTestMigrationPayload() {
-      const secretBytes = [0x48, 0x65, 0x6c, 0x6c, 0x6f]; // "Hello" -> Base32 "JBSWY3DP"
-      const nameBytes = Array.from(new TextEncoder().encode('user@gmail.com'));
-      const issuerBytes = Array.from(new TextEncoder().encode('Google'));
+  describe('parseJson (plain array & Proton Authenticator TestFiles)', () => {
+    it('parses a plain JSON array of accounts', async () => {
+      const { ctx } = setupConverterEnv();
+      const accounts = await ctx.parseJson(
+        JSON.stringify([{ secret: 'JBSWY3DPEHPK3PXP', label: 'GitHub:me', type: 'TOTP' }])
+      );
 
-      const otpParamBytes = [
-        (1 << 3) | 2, secretBytes.length, ...secretBytes,
-        (2 << 3) | 2, nameBytes.length, ...nameBytes,
-        (3 << 3) | 2, issuerBytes.length, ...issuerBytes,
-        (4 << 3) | 0, 1, // SHA1
-        (5 << 3) | 0, 1, // 6 digits
-        (6 << 3) | 0, 2  // TOTP
-      ];
-
-      const outerBytes = [
-        (1 << 3) | 2, otpParamBytes.length, ...otpParamBytes
-      ];
-
-      let binStr = '';
-      for (const b of outerBytes) binStr += String.fromCharCode(b);
-      return btoa(binStr);
-    }
-
-    it('should parse protobuf migration payload via parseOtpauthMigration()', () => {
-      const b64 = createTestMigrationPayload();
-      const accounts = parseOtpauthMigration(b64);
-
-      expect(accounts).toBeDefined();
-      expect(accounts).toHaveLength(1);
-      expect(accounts[0] instanceof Account).toBe(true);
-      expect(accounts[0].account).toBe('user@gmail.com');
-      expect(accounts[0].issuer).toBe('Google');
-      expect(accounts[0].label).toBeUndefined();
-      expect(accounts[0].secret).toBe('JBSWY3DP');
-      expect(accounts[0].digits).toBe(6);
-      expect(accounts[0].algorithm).toBe('SHA-1');
-      expect(accounts[0].type).toBe('TOTP');
-      expect(accounts[0].period).toBe(30);
+      assert.equal(accounts.length, 1);
+      assert.equal(accounts[0].issuer, 'GitHub');
+      assert.equal(accounts[0].account, 'me');
+      assert.equal(accounts[0].digits, 6);
     });
 
-    it('should parse full otpauth-migration:// URL via parseGoogleAuth()', () => {
-      const b64 = createTestMigrationPayload();
-      const migrationUrl = `otpauth-migration://offline?data=${encodeURIComponent(b64)}`;
-      const accounts = parseGoogleAuth(migrationUrl);
+    it('imports all 4 accounts from TestFiles/proton_authenticator_backup.json', async () => {
+      const { ctx } = setupConverterEnv();
+      const jsonText = fs.readFileSync(
+        path.join(TEST_FILES_DIR, 'proton_authenticator_backup.json'),
+        'utf8'
+      );
 
-      expect(accounts).toBeDefined();
-      expect(accounts).toHaveLength(1);
-      expect(accounts[0] instanceof Account).toBe(true);
-      expect(accounts[0].issuer).toBe('Google');
+      const accounts = await ctx.parseJson(jsonText);
+      assert.equal(accounts.length, 4);
+
+      assert.equal(accounts[0].issuer, 'SomeIssuer');
+      assert.equal(accounts[0].algorithm, 'SHA-512');
+      assert.equal(accounts[0].digits, 8);
+      assert.equal(accounts[0].period, 30);
+
+      assert.equal(accounts[1].issuer, 'AnotherIssuer');
+      assert.equal(accounts[1].algorithm, 'SHA-512');
+      assert.equal(accounts[1].digits, 6);
+
+      assert.equal(accounts[2].issuer, 'AnotherIssuer');
+      assert.equal(accounts[2].algorithm, 'SHA-256');
+      assert.equal(accounts[2].period, 60);
+
+      assert.equal(accounts[3].issuer, 'SomeIssuer');
+      assert.equal(accounts[3].algorithm, 'SHA-1');
+      assert.equal(accounts[3].digits, 8);
     });
 
-    it('should return null for migration URL without data query parameter', () => {
-      expect(parseGoogleAuth('otpauth-migration://offline')).toBeNull();
+    it('alerts and returns undefined for encrypted TestFiles/proton_authenticator_backup_pw;123.json', async () => {
+      const { ctx, alerts } = setupConverterEnv();
+      const jsonText = fs.readFileSync(
+        path.join(TEST_FILES_DIR, 'proton_authenticator_backup_pw;123.json'),
+        'utf8'
+      );
+
+      const result = await ctx.parseJson(jsonText);
+      assert.equal(result, undefined);
+      assert.equal(alerts.length, 1);
+      assert.match(alerts[0], /encrypted Proton Authenticator backup/i);
+    });
+
+    it('returns undefined for invalid JSON or unsupported object shape', async () => {
+      const { ctx } = setupConverterEnv();
+      assert.equal(await ctx.parseJson('{bad json'), undefined);
+      assert.equal(await ctx.parseJson(JSON.stringify({ unknown: true })), undefined);
     });
   });
 
-  describe('2FAS Backup Import (parse2fas)', () => {
-    it('should parse unencrypted 2FAS JSON and filter out unsupported token types', async () => {
-      const twoFasJson = JSON.stringify({
+  describe('parse2fas and decryptEncrypted2fas', () => {
+    it('parses unencrypted 2FAS backups and skips STEAM entries', async () => {
+      const { ctx } = setupConverterEnv();
+      const backup = {
         services: [
           {
-            name: 'GitHub',
             secret: 'JBSWY3DPEHPK3PXP',
+            icon: 'github.png',
             otp: {
-              label: 'GitHub',
-              account: 'octocat',
+              tokenType: 'TOTP',
+              label: 'GitHub:dev',
+              account: 'dev',
               issuer: 'GitHub',
               digits: 6,
-              algorithm: 'SHA1',
-              tokenType: 'TOTP',
-              period: 30
+              algorithm: 'SHA256',
+              period: 30,
             },
-            image: 'https://example.com/github.png'
           },
           {
-            name: 'Steam Account',
-            secret: 'STEAMSECRET',
-            otp: { tokenType: 'STEAM' }
-          }
-        ]
-      });
-
-      const accounts = await parse2fas(twoFasJson);
-
-      expect(accounts).toBeDefined();
-      expect(accounts).toHaveLength(1); // Steam is filtered out
-      expect(accounts[0] instanceof Account).toBe(true);
-      expect(accounts[0].secret).toBe('JBSWY3DPEHPK3PXP');
-      expect(accounts[0].account).toBe('octocat');
-      expect(accounts[0].issuer).toBe('GitHub');
-      expect(accounts[0].type).toBe('TOTP');
-      expect(accounts[0].image).toBe('https://example.com/github.png');
-    });
-
-    it('should parse HOTP service from 2FAS JSON with counter', async () => {
-      const twoFasJson = JSON.stringify({
-        services: [
-          {
-            name: 'Bank HOTP',
-            secret: 'JBSWY3DPEHPK3PXP',
-            counter: 5,
+            secret: 'GEZDGNBVGY3TQOJQ',
+            counter: 12,
             otp: {
-              label: 'Bank',
-              account: 'user',
-              issuer: 'Bank',
-              digits: 6,
+              tokenType: 'HOTP',
+              label: 'HotpSvc',
+              digits: 8,
               algorithm: 'SHA1',
-              tokenType: 'HOTP'
-            }
-          }
-        ]
-      });
+            },
+          },
+          {
+            secret: 'STEAMSECRET',
+            otp: { tokenType: 'STEAM', label: 'Steam' },
+          },
+        ],
+      };
 
-      const accounts = await parse2fas(twoFasJson);
-      expect(accounts).toHaveLength(1);
-      expect(accounts[0].counter).toBe(5);
-      expect(accounts[0].type).toBe('HOTP');
+      const accounts = await ctx.parse2fas(JSON.stringify(backup));
+      assert.equal(accounts.length, 2);
+      assert.equal(accounts[0].type, 'TOTP');
+      assert.equal(accounts[0].algorithm, 'SHA-256');
+      assert.equal(accounts[0].image, 'github.png');
+      assert.equal(accounts[1].type, 'HOTP');
+      assert.equal(accounts[1].counter, 12);
+      assert.equal(accounts[1].digits, 8);
     });
 
-    it('should not derive missing fields from the 2FAS service name', async () => {
-      const accounts = await parse2fas(JSON.stringify({
-        services: [{
-          name: 'Display-only name',
+    it('decrypts password-protected 2FAS backups via prompt and AES-GCM', async () => {
+      const password = '2fas-password';
+      const services = [
+        {
           secret: 'JBSWY3DPEHPK3PXP',
-          otp: { tokenType: 'TOTP' }
-        }]
-      }));
+          otp: { tokenType: 'TOTP', label: 'Encrypted:user', digits: 6, algorithm: 'SHA1', period: 30 },
+        },
+      ];
 
-      expect(accounts[0].name).toBeUndefined();
-      expect(accounts[0].label).toBeUndefined();
-      expect(accounts[0].account).toBeUndefined();
-      expect(accounts[0] instanceof Account).toBe(true);
-      expect(accounts[0].issuer).toBeUndefined();
-      expect(accounts[0].digits).toBe(6);
-      expect(accounts[0].algorithm).toBe('SHA-1');
-      expect(accounts[0].period).toBe(30);
+      // Encrypt using the exact 2FAS format: base64(cipher+tag):base64(salt):base64(iv)
+      const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+      const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+      const keyMaterial = await globalThis.crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(password),
+        'PBKDF2',
+        false,
+        ['deriveKey']
+      );
+      const aesKey = await globalThis.crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 10000, hash: 'SHA-256' },
+        keyMaterial,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt']
+      );
+      const cipherWithTag = new Uint8Array(
+        await globalThis.crypto.subtle.encrypt(
+          { name: 'AES-GCM', iv },
+          aesKey,
+          new TextEncoder().encode(JSON.stringify(services))
+        )
+      );
+      const servicesEncrypted = [
+        Buffer.from(cipherWithTag).toString('base64'),
+        Buffer.from(salt).toString('base64'),
+        Buffer.from(iv).toString('base64'),
+      ].join(':');
+
+      const { ctx } = setupConverterEnv({ prompts: [password] });
+      const accounts = await ctx.parse2fas(
+        JSON.stringify({ services: [], servicesEncrypted })
+      );
+
+      assert.equal(accounts.length, 1);
+      assert.equal(accounts[0].secret, 'JBSWY3DPEHPK3PXP');
+      assert.equal(accounts[0].issuer, 'Encrypted');
+      assert.equal(accounts[0].account, 'user');
+    });
+
+    it('returns undefined in decryptEncrypted2fas for malformed payloads', async () => {
+      const { ctx } = setupConverterEnv();
+      assert.equal(await ctx.decryptEncrypted2fas('only-two:parts', 'pw'), undefined);
     });
   });
 
-  describe('JSON & Proton Authenticator Import (parseJson)', () => {
-    it('should parse standard JSON array of accounts', async () => {
-      const rawJson = JSON.stringify([
+  describe('parseGoogleAuth and parseOtpauthMigration', () => {
+    it('decodes TOTP and HOTP accounts from otpauth-migration protobuf URLs', () => {
+      const { ctx } = setupConverterEnv();
+      const uri = buildGoogleMigrationUri([
         {
-          name: 'Account 1',
-          secret: 'JBSWY3DPEHPK3PXP',
-          type: 'totp',
-          image: 'https://example.com/account.png'
-        }
+          secretBytes: Buffer.from('12345678901234567890', 'ascii'),
+          name: 'alice@example.com',
+          issuer: 'Google',
+          algorithm: 2, // SHA256
+          digits: 2, // 8 digits
+          type: 2, // TOTP
+        },
+        {
+          secretBytes: Buffer.from('Hello!', 'ascii'),
+          name: 'bob',
+          issuer: 'HardwareToken',
+          algorithm: 4, // SHA384
+          digits: 1, // 6 digits
+          type: 1, // HOTP
+          counter: 150, // multi-byte varint (> 127)
+        },
       ]);
 
-      const accounts = await parseJson(rawJson);
-      expect(accounts).toBeDefined();
-      expect(accounts).toHaveLength(1);
-      expect(accounts[0] instanceof Account).toBe(true);
-      expect(accounts[0].account).toBeUndefined();
-      expect(accounts[0].name).toBeUndefined();
-      expect(accounts[0].secret).toBe('JBSWY3DPEHPK3PXP');
-      expect(accounts[0].image).toBe('https://example.com/account.png');
-      expect(accounts[0].digits).toBe(6);
-      expect(accounts[0].algorithm).toBe('SHA-1');
-      expect(accounts[0].period).toBe(30);
+      const accounts = ctx.parseGoogleAuth(uri);
+      assert.equal(accounts.length, 2);
+
+      assert.equal(accounts[0].type, 'TOTP');
+      assert.equal(accounts[0].secret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+      assert.equal(accounts[0].account, 'alice@example.com');
+      assert.equal(accounts[0].issuer, 'Google');
+      assert.equal(accounts[0].algorithm, 'SHA-256');
+      assert.equal(accounts[0].digits, 8);
+
+      assert.equal(accounts[1].type, 'HOTP');
+      assert.equal(accounts[1].secret, 'JBSWY3DPEE');
+      assert.equal(accounts[1].issuer, 'HardwareToken');
+      assert.equal(accounts[1].algorithm, 'SHA-384');
+      assert.equal(accounts[1].digits, 6);
+      assert.equal(accounts[1].counter, 150);
     });
 
-    it('should split an imported label when issuer and account are missing', async () => {
-      const accounts = await parseJson(JSON.stringify([{
-        secret: 'JBSWY3DPEHPK3PXP',
-        label: 'GitHub:octocat',
-        type: 'TOTP'
-      }]));
-
-      expect(accounts[0].label).toBe('GitHub:octocat');
-      expect(accounts[0] instanceof Account).toBe(true);
-      expect(accounts[0].issuer).toBe('GitHub');
-      expect(accounts[0].account).toBe('octocat');
-    });
-
-    it('should parse Proton Authenticator JSON format with entries', async () => {
-      const protonJson = JSON.stringify({
-        version: 1,
-        entries: [
-          {
-            content: {
-              uri: 'otpauth://totp/Proton:user@pm.me?secret=JBSWY3DPEHPK3PXP&issuer=Proton'
-            }
-          }
-        ]
-      });
-
-      const accounts = await parseJson(protonJson);
-      expect(accounts).toBeDefined();
-      expect(accounts).toHaveLength(1);
-      expect(accounts[0] instanceof Account).toBe(true);
-      expect(accounts[0].issuer).toBe('Proton');
-      expect(accounts[0].account).toBe('user@pm.me');
+    it('returns null when migration URL has no data or empty payload', () => {
+      const { ctx } = setupConverterEnv();
+      assert.equal(ctx.parseGoogleAuth('otpauth-migration://offline'), null);
+      assert.equal(ctx.parseGoogleAuth('otpauth-migration://offline?data='), null);
+      assert.equal(ctx.parseOtpauthMigration('').length, 0);
     });
   });
 });

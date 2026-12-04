@@ -1,161 +1,178 @@
-/**
- * Unit Tests for TOTP Generator (RFC 6238) and Base32 conversion.
- */
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadExtensionScripts } = require('./helpers/load-script.js');
 
-describe('TOTP Generator & Base32 Decoding', () => {
-  const originalDateNow = Date.now;
+const { generateTOTP, base32ToUint8Array } = loadExtensionScripts('Models/totp.js');
 
-  // RFC 6238 Appendix B & Errata 2866 Test Secrets:
-  // SHA-1 (20 bytes): "12345678901234567890" in Base32
-  const rfcSecret1 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
-  // SHA-256 (32 bytes): "12345678901234567890123456789012" in Base32
-  const rfcSecret256 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA';
-  // SHA-512 (64 bytes): "1234567890123456789012345678901234567890123456789012345678901234" in Base32
-  const rfcSecret512 = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA';
+// RFC 6238 Appendix B test keys (20, 32, and 64 ASCII bytes encoded as Base32)
+const SHA1_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+const SHA256_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA====';
+const SHA512_SECRET =
+  'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA=';
 
-  const setTime = (seconds) => {
-    Date.now = () => seconds * 1000;
-  };
+const RFC6238_VECTORS = [
+  { timeSec: 59, sha1: '94287082', sha256: '46119246', sha512: '90693936' },
+  { timeSec: 1111111109, sha1: '07081804', sha256: '68084774', sha512: '25091201' },
+  { timeSec: 1111111111, sha1: '14050471', sha256: '67062674', sha512: '99943326' },
+  { timeSec: 1234567890, sha1: '89005924', sha256: '91819424', sha512: '93441116' },
+  { timeSec: 2000000000, sha1: '69279037', sha256: '90698825', sha512: '38618901' },
+  { timeSec: 20000000000, sha1: '65353130', sha256: '77737706', sha512: '47863826' },
+];
 
-  afterEach(() => {
-    Date.now = originalDateNow;
-  });
+describe('TOTP generation', () => {
+  describe('RFC 6238 Appendix B test vectors', () => {
+    for (const vec of RFC6238_VECTORS) {
+      it(`matches SHA-1, SHA-256, and SHA-512 at t=${vec.timeSec}s`, async (t) => {
+        t.mock.method(Date, 'now', () => vec.timeSec * 1000);
 
-  describe('base32ToUint8Array()', () => {
-    it('should decode valid standard base32 string', () => {
-      const bytes = base32ToUint8Array('JBSWY3DPEHPK3PXP');
-      expect(bytes).toBeDefined();
-      expect(bytes).toHaveLength(10);
-      // "JBSWY3DPEHPK3PXP" begins with ASCII "Hello!"
-      expect(new TextDecoder().decode(bytes.subarray(0, 6))).toBe('Hello!');
-    });
-
-    it('should decode RFC 20-byte secret for SHA-1', () => {
-      const bytes = base32ToUint8Array(rfcSecret1);
-      expect(bytes).toHaveLength(20);
-      expect(new TextDecoder().decode(bytes)).toBe('12345678901234567890');
-    });
-
-    it('should decode RFC 32-byte secret for SHA-256', () => {
-      const bytes = base32ToUint8Array(rfcSecret256);
-      expect(bytes).toHaveLength(32);
-      expect(new TextDecoder().decode(bytes)).toBe('12345678901234567890123456789012');
-    });
-
-    it('should decode RFC 64-byte secret for SHA-512', () => {
-      const bytes = base32ToUint8Array(rfcSecret512);
-      expect(bytes).toHaveLength(64);
-      expect(new TextDecoder().decode(bytes)).toBe('1234567890123456789012345678901234567890123456789012345678901234');
-    });
-
-    it('should handle padding characters and lowercase input', () => {
-      const bytesUpper = base32ToUint8Array('MZXW6===');
-      const bytesLower = base32ToUint8Array('mzxw6===');
-      expect(bytesUpper).toHaveLength(3);
-      expect(new TextDecoder().decode(bytesUpper)).toBe('foo');
-      expect(bytesLower).toEqual(bytesUpper);
-    });
-
-    it('should ignore whitespace and formatting spaces', () => {
-      const bytesWithSpaces = base32ToUint8Array('JBSWY 3DPEH PK3PXP');
-      const bytesClean = base32ToUint8Array('JBSWY3DPEHPK3PXP');
-      expect(bytesWithSpaces).toEqual(bytesClean);
-    });
-
-    it('should return empty Uint8Array for empty string', () => {
-      expect(base32ToUint8Array('')).toHaveLength(0);
-    });
-  });
-
-  describe('RFC 6238 Test Vectors (SHA-1, 8 digits)', () => {
-    const vectors = [
-      [59, '94287082'],
-      [1111111109, '07081804'],
-      [1111111111, '14050471'],
-      [1234567890, '89005924'],
-      [2000000000, '69279037'],
-      [20000000000, '65353130']
-    ];
-
-    for (const [time, expected] of vectors) {
-      it(`should generate code ${expected} at timestamp ${time}s`, async () => {
-        setTime(time);
-        expect(await generateTOTP(rfcSecret1, 8, 30, 'SHA-1')).toBe(expected);
+        assert.equal(await generateTOTP(SHA1_SECRET, 8, 30, 'SHA-1'), vec.sha1);
+        assert.equal(await generateTOTP(SHA256_SECRET, 8, 30, 'SHA-256'), vec.sha256);
+        assert.equal(await generateTOTP(SHA512_SECRET, 8, 30, 'SHA-512'), vec.sha512);
       });
     }
   });
 
-  describe('Standard 6-digit TOTP (SHA-1)', () => {
-    const vectors = [
-      [59, '287082'],
-      [1111111109, '081804'],
-      [1111111111, '050471'],
-      [1234567890, '005924'],
-      [2000000000, '279037']
-    ];
-
-    for (const [time, expected] of vectors) {
-      it(`should generate 6-digit code ${expected} at timestamp ${time}s`, async () => {
-        setTime(time);
-        expect(await generateTOTP(rfcSecret1, 6, 30, 'SHA-1')).toBe(expected);
-      });
-    }
-  });
-
-  describe('RFC 6238 Test Vectors (SHA-256, 8 digits)', () => {
-    const vectors = [
-      [59, '46119246'],
-      [1111111109, '68084774'],
-      [1111111111, '67062674'],
-      [1234567890, '91819424'],
-      [2000000000, '90698825'],
-      [20000000000, '77737706']
-    ];
-
-    for (const [time, expected] of vectors) {
-      it(`should generate SHA-256 code ${expected} at timestamp ${time}s`, async () => {
-        setTime(time);
-        expect(await generateTOTP(rfcSecret256, 8, 30, 'SHA-256')).toBe(expected);
-      });
-    }
-  });
-
-  describe('RFC 6238 Test Vectors (SHA-512, 8 digits)', () => {
-    const vectors = [
-      [59, '90693936'],
-      [1111111109, '25091201'],
-      [1111111111, '99943326'],
-      [1234567890, '93441116'],
-      [2000000000, '38618901'],
-      [20000000000, '47863826']
-    ];
-
-    for (const [time, expected] of vectors) {
-      it(`should generate SHA-512 code ${expected} at timestamp ${time}s`, async () => {
-        setTime(time);
-        expect(await generateTOTP(rfcSecret512, 8, 30, 'SHA-512')).toBe(expected);
-      });
-    }
-  });
-
-  describe('Period, Offset & Formatting', () => {
-    it('should respect custom period (e.g. 60 seconds)', async () => {
-      setTime(60);
-      expect(await generateTOTP(rfcSecret1, 6, 60, 'SHA-1')).toBe('287082'); // Counter 1
-      expect(await generateTOTP(rfcSecret1, 6, 30, 'SHA-1')).toBe('359152'); // Counter 2
+  describe('digits and zero-padding', () => {
+    it('defaults to 6 digits, 30s period, SHA-1, and offset 0', async (t) => {
+      t.mock.method(Date, 'now', () => 59_000);
+      const code = await generateTOTP(SHA1_SECRET);
+      assert.equal(code, '287082');
     });
 
-    it('should generate next period code when offset is +1', async () => {
-      setTime(0);
-      expect(await generateTOTP(rfcSecret1, 6, 30, 'SHA-1', 0)).toBe('755224'); // Counter 0
-      expect(await generateTOTP(rfcSecret1, 6, 30, 'SHA-1', 1)).toBe('287082'); // Counter 1
+    it('supports 5, 6, 7, and 8 digits', async (t) => {
+      t.mock.method(Date, 'now', () => 59_000);
+      assert.equal(await generateTOTP(SHA1_SECRET, 5), '87082');
+      assert.equal(await generateTOTP(SHA1_SECRET, 6), '287082');
+      assert.equal(await generateTOTP(SHA1_SECRET, 7), '4287082');
+      assert.equal(await generateTOTP(SHA1_SECRET, 8), '94287082');
     });
 
-    it('should pad code with leading zeros if needed', async () => {
-      setTime(1111111109);
-      const code = await generateTOTP(rfcSecret1, 6, 30, 'SHA-1');
-      expect(code).toBe('081804');
-      expect(code).toHaveLength(6);
+    it('preserves leading zeros when truncated value has fewer digits', async (t) => {
+      t.mock.method(Date, 'now', () => 1111111109_000);
+      const code8 = await generateTOTP(SHA1_SECRET, 8, 30, 'SHA-1');
+      const code6 = await generateTOTP(SHA1_SECRET, 6, 30, 'SHA-1');
+      assert.equal(code8, '07081804');
+      assert.equal(code6, '081804');
+    });
+  });
+
+  describe('period and time-step boundaries', () => {
+    it('keeps the same code within a 30s window and changes at the boundary', async (t) => {
+      let currentMs = 0;
+      t.mock.method(Date, 'now', () => currentMs);
+
+      const atStart = await generateTOTP(SHA1_SECRET);
+      currentMs = 29_999;
+      const beforeBoundary = await generateTOTP(SHA1_SECRET);
+      currentMs = 30_000;
+      const afterBoundary = await generateTOTP(SHA1_SECRET);
+
+      assert.equal(beforeBoundary, atStart);
+      assert.notEqual(afterBoundary, atStart);
+    });
+
+    it('supports custom periods such as 60s', async (t) => {
+      t.mock.method(Date, 'now', () => 45_000);
+      const period60At45s = await generateTOTP(SHA1_SECRET, 6, 60);
+
+      t.mock.method(Date, 'now', () => 15_000);
+      const period30At15s = await generateTOTP(SHA1_SECRET, 6, 30);
+
+      // Both correspond to counter = 0
+      assert.equal(period60At45s, period30At15s);
+    });
+
+    it('supports a 10s period and changes at the 10s boundary', async (t) => {
+      let currentMs = 0;
+      t.mock.method(Date, 'now', () => currentMs);
+
+      const at0s = await generateTOTP(SHA1_SECRET, 6, 10);
+      currentMs = 9_999;
+      const beforeBoundary = await generateTOTP(SHA1_SECRET, 6, 10);
+      currentMs = 10_000;
+      const at10s = await generateTOTP(SHA1_SECRET, 6, 10);
+
+      assert.equal(beforeBoundary, at0s);
+      assert.notEqual(at10s, at0s);
+
+      // t = 25s with period = 10s -> counter = 2 (matches t = 65s with period = 30s)
+      currentMs = 25_000;
+      const period10At25s = await generateTOTP(SHA1_SECRET, 6, 10);
+      currentMs = 65_000;
+      const period30At65s = await generateTOTP(SHA1_SECRET, 6, 30);
+      assert.equal(period10At25s, period30At65s);
+    });
+
+    it('supports a 90s period and changes at the 90s boundary', async (t) => {
+      let currentMs = 0;
+      t.mock.method(Date, 'now', () => currentMs);
+
+      const at0s = await generateTOTP(SHA1_SECRET, 6, 90);
+      currentMs = 89_999;
+      const beforeBoundary = await generateTOTP(SHA1_SECRET, 6, 90);
+      currentMs = 90_000;
+      const at90s = await generateTOTP(SHA1_SECRET, 6, 90);
+
+      assert.equal(beforeBoundary, at0s);
+      assert.notEqual(at90s, at0s);
+
+      // t = 185s with period = 90s -> counter = 2 (matches t = 65s with period = 30s)
+      currentMs = 185_000;
+      const period90At185s = await generateTOTP(SHA1_SECRET, 6, 90);
+      currentMs = 65_000;
+      const period30At65s = await generateTOTP(SHA1_SECRET, 6, 30);
+      assert.equal(period90At185s, period30At65s);
+    });
+  });
+
+  describe('additional hash algorithms (SHA-384, SHA-224)', () => {
+    it('supports SHA-384', async (t) => {
+      t.mock.method(Date, 'now', () => 59_000);
+      assert.equal(await generateTOTP(SHA1_SECRET, 8, 30, 'SHA-384'), '46080675');
+      assert.equal(await generateTOTP(SHA1_SECRET, 6, 30, 'SHA-384'), '080675');
+
+      t.mock.method(Date, 'now', () => 1111111109_000);
+      assert.equal(await generateTOTP(SHA1_SECRET, 8, 30, 'SHA-384'), '79460785');
+    });
+
+    it('rejects SHA-224 because Web Crypto does not support it', async (t) => {
+      t.mock.method(Date, 'now', () => 59_000);
+      await assert.rejects(
+        () => generateTOTP(SHA1_SECRET, 6, 30, 'SHA-224'),
+        /Unrecognized algorithm name|NotSupportedError/i
+      );
+    });
+  });
+
+  describe('counter offset', () => {
+    it('shifts the time-step counter by offset', async (t) => {
+      t.mock.method(Date, 'now', () => 0);
+      const nextStepFromZero = await generateTOTP(SHA1_SECRET, 6, 30, 'SHA-1', 1);
+
+      t.mock.method(Date, 'now', () => 30_000);
+      const currentAt30s = await generateTOTP(SHA1_SECRET, 6, 30, 'SHA-1', 0);
+      const prevStepFrom30s = await generateTOTP(SHA1_SECRET, 6, 30, 'SHA-1', -1);
+
+      t.mock.method(Date, 'now', () => 0);
+      const currentAtZero = await generateTOTP(SHA1_SECRET, 6, 30, 'SHA-1', 0);
+
+      assert.equal(nextStepFromZero, currentAt30s);
+      assert.equal(prevStepFrom30s, currentAtZero);
+    });
+  });
+
+  describe('Base32 secret handling', () => {
+    it('treats Base32 secrets case-insensitively and ignores spaces/padding', async (t) => {
+      t.mock.method(Date, 'now', () => 59_000);
+      const canonical = await generateTOTP(SHA1_SECRET);
+      const formatted = await generateTOTP('gezd gnbv-gy3t qojq gezd gnbv gy3t qojq====');
+      assert.equal(formatted, canonical);
+    });
+
+    it('decodes Base32 strings to expected bytes', () => {
+      const bytes = base32ToUint8Array(SHA1_SECRET);
+      assert.equal(Buffer.from(bytes).toString('ascii'), '12345678901234567890');
+      assert.equal(base32ToUint8Array('').length, 0);
     });
   });
 });
